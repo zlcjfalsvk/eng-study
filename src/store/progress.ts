@@ -84,11 +84,12 @@ export const useStore = create<State>()(
       }),
       answerStudy: (token, id, g, step) => set((s) => {
         const session = s.studySession
-        if (!session || session.token !== token || session.remaining[0] !== id || session.again + session.good !== step) return s
+        if (!session || session.token !== token || session.again + session.good !== step) return s
+        const updated = advanceSession(session, g, id)
+        if (updated === session) return s
         const prev = s.progress[id]
         const next = srsGrade(prev, g)
         if (prev?.bookmarked) next.bookmarked = true
-        const updated = advanceSession(session, g)
         return {
           progress: { ...s.progress, [id]: next },
           daily: bumpDaily(s.daily, { reviews: 1, newCards: !prev || prev.status === 'new' ? 1 : 0 }),

@@ -45,6 +45,24 @@ test('difficult sessions terminate after at most one extra attempt per card and 
   assert.equal(studySessionSchema.safeParse({ ...current, remaining: ['b-w-unknown'] }).success, false)
 })
 
+test('grading a browsed card keeps skipped cards pending and rejects repeat grades', () => {
+  useStore.getState().resetAll()
+  useStore.getState().beginStudy(session(['b-w-go', 'b-w-run', 'b-w-eat']))
+
+  useStore.getState().answerStudy('test', 'b-w-run', 'again', 0)
+  assert.deepEqual(useStore.getState().studySession?.remaining, ['b-w-go', 'b-w-eat', 'b-w-run'])
+  assert.deepEqual(Object.keys(useStore.getState().progress), ['b-w-run'])
+  useStore.getState().answerStudy('test', 'b-w-run', 'again', 0)
+  assert.equal(useStore.getState().studySession?.attempts['b-w-run'], 1)
+
+  useStore.getState().answerStudy('test', 'b-w-eat', 'good', 1)
+  useStore.getState().answerStudy('test', 'b-w-eat', 'easy', 2)
+  assert.deepEqual(useStore.getState().studySession?.remaining, ['b-w-go', 'b-w-run'])
+  assert.equal(useStore.getState().daily[todayKey()].reviews, 2)
+  assert.equal(useStore.getState().progress['b-w-go'], undefined)
+  useStore.getState().resetAll()
+})
+
 test('blank answers preserve actual irregular/regular/plural forms and never use approximate stems', () => {
   assert.deepEqual(blankOut(go.senses[0].examples[0].en, go, go.senses[0]), { prompt: 'They _____ to school yesterday.', answer: 'went', form: 'past' })
   const run = others[1]

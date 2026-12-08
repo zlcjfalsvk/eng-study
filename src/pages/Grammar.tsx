@@ -1,20 +1,43 @@
-import { useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router'
-import { LEVELS, type Level } from '../data/types'
+import { useState } from 'react'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router'
+import { LEVELS, type GrammarExercise, type Level } from '../data/types'
 import { LEVEL_META, loadGrammar } from '../lib/content'
 import { useAsync } from '../lib/hooks'
 import { useStore } from '../store/progress'
 import { SpeakButton } from '../components/SpeakButton'
-import { Card, Chip, Empty, LevelBadge, Page, Spinner, cx } from '../components/ui'
+import { Button, Card, Chip, Empty, LevelBadge, Page, Spinner, cx } from '../components/ui'
+
+function useGrammarCatalog() {
+  const { data, loading, error } = useAsync(loadGrammar, [])
+  const [params, setParams] = useSearchParams()
+  const level = LEVELS.find((value) => value === params.get('level')) ?? 'all'
+  const topics = (data ?? []).filter((topic) => level === 'all' || level === topic.level)
+  const categories = Array.from(new Set(topics.map((topic) => topic.category)))
+  const category = categories.find((value) => value === params.get('category')) ?? 'all'
+  const list = category === 'all' ? topics : topics.filter((topic) => topic.category === category)
+
+  function setLevel(value: Level | 'all') {
+    const next = new URLSearchParams(params)
+    if (value === 'all') next.delete('level')
+    else next.set('level', value)
+    if (value !== 'all' && !data?.some((topic) => topic.level === value && topic.category === category)) next.delete('category')
+    setParams(next, { replace: true })
+  }
+
+  function setCategory(value: string) {
+    const next = new URLSearchParams(params)
+    if (value === 'all') next.delete('category')
+    else next.set('category', value)
+    setParams(next, { replace: true })
+  }
+
+  return { data, loading, error, level, category, categories, list, setLevel, setCategory }
+}
 
 export default function Grammar() {
-  const { data, loading } = useAsync(loadGrammar, [])
+  const { search } = useLocation()
+  const { loading, error, level, category, categories, list, setLevel, setCategory } = useGrammarCatalog()
   const read = useStore((s) => s.grammarRead)
-  const [level, setLevel] = useState<Level | 'all'>('all')
-  const [cat, setCat] = useState<string>('all')
-
-  const cats = useMemo(() => Array.from(new Set((data ?? []).map((t) => t.category))), [data])
-  const list = (data ?? []).filter((t) => (level === 'all' || t.level === level) && (cat === 'all' || t.category === cat))
 
   return (
     <Page title="문법 정리">
@@ -24,22 +47,24 @@ export default function Grammar() {
           <Chip key={lv} active={level === lv} onClick={() => setLevel(lv)}>{LEVEL_META[lv].label}</Chip>
         ))}
       </div>
-      {cats.length > 1 && (
+      {categories.length > 1 && (
         <div className="no-scrollbar -mx-4 mb-3 flex gap-1.5 overflow-x-auto px-4 sm:flex-wrap sm:overflow-visible">
-          <Chip active={cat === 'all'} onClick={() => setCat('all')} className="!py-1 text-xs">모든 분류</Chip>
-          {cats.map((c) => (
-            <Chip key={c} active={cat === c} onClick={() => setCat(c)} className="!py-1 text-xs">{c}</Chip>
+          <Chip active={category === 'all'} onClick={() => setCategory('all')} className="!py-1 text-xs">모든 분류</Chip>
+          {categories.map((c) => (
+            <Chip key={c} active={category === c} onClick={() => setCategory(c)} className="!py-1 text-xs">{c}</Chip>
           ))}
         </div>
       )}
       {loading ? (
         <Spinner />
+      ) : error ? (
+        <Empty title="문법 내용을 불러오지 못했어요" desc="인터넷 연결을 확인한 뒤 다시 열어 주세요." />
       ) : list.length === 0 ? (
         <Empty title="문법 주제가 없습니다" />
       ) : (
         <div className="flex flex-col gap-2">
           {list.map((t) => (
-            <Link key={t.id} to={`/grammar/${t.id}`} className="rounded-2xl border border-slate-200 bg-white p-4 active:bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
+            <Link key={t.id} to={`/grammar/${t.id}${search}`} className="rounded-2xl border border-slate-200 bg-white p-4 active:bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center gap-2">
                 <LevelBadge level={t.level} />
                 <span className="text-[11px] text-slate-500">{t.category}</span>
@@ -58,17 +83,20 @@ export default function Grammar() {
 
 export function GrammarDetail() {
   const { id = '' } = useParams()
-  const { data, loading } = useAsync(loadGrammar, [])
+  const { search } = useLocation()
+  const { data, loading, error, list } = useGrammarCatalog()
   const markRead = useStore((s) => s.markGrammarRead)
+  const read = useStore((s) => Boolean(s.grammarRead[id]))
   const topic = data?.find((t) => t.id === id)
-  if (loading) return <Page title=" " back><Spinner /></Page>
-  if (!topic) return <Page title="문법" back="/grammar"><Empty title="주제를 찾을 수 없습니다" /></Page>
+  const back = `/grammar${search}`
+  if (loading) return <Page title="문법" back={back}><Spinner /></Page>
+  if (!topic) return <Page title="문법" back={back}><Empty title={error ? '문법 내용을 불러오지 못했어요' : '주제를 찾을 수 없습니다'} /></Page>
   const m = LEVEL_META[topic.level]
-  const idx = data!.findIndex((t) => t.id === id)
-  const next = data![idx + 1]
+  const idx = list.findIndex((t) => t.id === id)
+  const next = idx >= 0 ? list[idx + 1] : undefined
 
   return (
-    <Page title={topic.titleKo} back="/grammar">
+    <Page title={topic.titleKo} back={back}>
       <div className="mb-4">
         <div className="flex items-center gap-2">
           <LevelBadge level={topic.level} />
@@ -121,17 +149,43 @@ export function GrammarDetail() {
         ) : null}
       </div>
 
+      {topic.exercises?.length ? (
+        <section className="mt-5" aria-label="확인 문제">
+          <h3 className="mb-2 font-semibold">확인 문제</h3>
+          <div className="flex flex-col gap-3">
+            {topic.exercises.map((exercise, index) => <Exercise key={`${topic.id}:${index}`} exercise={exercise} />)}
+          </div>
+        </section>
+      ) : null}
+
       <div className="mt-5 flex gap-2">
-        <button type="button" onClick={() => markRead(topic.id)} className="flex-1 rounded-xl bg-brand-600 py-3 text-sm font-semibold text-white active:scale-[0.98]">
-          ✓ 읽음으로 표시
-        </button>
+        <Button disabled={read} onClick={() => markRead(topic.id)} className="flex-1">{read ? '✓ 읽음' : '읽음으로 표시'}</Button>
         {next && (
-          <Link to={`/grammar/${next.id}`} onClick={() => markRead(topic.id)} className="flex-1 rounded-xl bg-white py-3 text-center text-sm font-semibold ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+          <Link to={`/grammar/${next.id}${search}`} className="flex-1 rounded-xl bg-white px-3 py-3 text-center text-sm font-semibold ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
             다음: {next.titleKo} →
           </Link>
         )}
       </div>
     </Page>
+  )
+}
+
+function Exercise({ exercise }: { exercise: GrammarExercise }) {
+  const [selected, setSelected] = useState<string>()
+  return (
+    <Card>
+      <p className="font-medium">{exercise.prompt}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {exercise.choices.map((choice) => (
+          <Button key={choice} variant="secondary" disabled={selected !== undefined} onClick={() => setSelected(choice)}>{choice}</Button>
+        ))}
+      </div>
+      {selected !== undefined && (
+        <p className="mt-3 text-sm text-slate-700 dark:text-slate-200" role="status">
+          <strong>{selected === exercise.answer ? '정답이에요.' : `정답은 “${exercise.answer}”예요.`}</strong>{' '}{exercise.explanation}
+        </p>
+      )}
+    </Card>
   )
 }
 

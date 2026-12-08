@@ -23,10 +23,11 @@ export const studySessionSchema = z.object({
 export type StudySession = z.infer<typeof studySessionSchema>
 
 /** At most one retry per card keeps even a difficult session finite. */
-export function advanceSession(session: StudySession, grade: Grade): StudySession {
-  const id = session.remaining[0]
-  if (!id) return session
-  const remaining = session.remaining.slice(1)
+export function advanceSession(session: StudySession, grade: Grade, id = session.remaining[0]): StudySession {
+  const index = session.remaining.indexOf(id)
+  if (index < 0) return session
+  const remaining = [...session.remaining]
+  remaining.splice(index, 1)
   const attempts = { ...session.attempts, [id]: (session.attempts[id] ?? 0) + 1 }
   const weak = grade === 'again' || grade === 'hard'
   if (weak && attempts[id] < 2) remaining.splice(Math.min(3, remaining.length), 0, id)
