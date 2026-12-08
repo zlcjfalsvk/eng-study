@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useState, type ReactNode } from 'react'
+import { Link, useLocation, useParams } from 'react-router'
 import type { Entry, Sense } from '../data/types'
 import { LEVEL_META, loadEntry, loadIndex } from '../lib/content'
 import { useAsync } from '../lib/hooks'
@@ -11,13 +11,34 @@ import { Button, Card, Empty, LevelBadge, Page, Spinner, StatusDot, TypeBadge, c
 
 export default function EntryDetail() {
   const { id = '' } = useParams()
-  const { data: entry, loading } = useAsync(() => loadEntry(id), [id])
-  if (loading) return <Page title=" " back><Spinner /></Page>
-  if (!entry) return <Page title="단어" back><Empty title="항목을 찾을 수 없습니다" /></Page>
-  return <EntryView entry={entry} />
+  const { state } = useLocation()
+  const browseIds = (state as { browseIds?: string[] } | null)?.browseIds
+  const position = browseIds?.indexOf(id) ?? -1
+  const { data: entry, loading, error } = useAsync(() => loadEntry(id), [id])
+  const navigation = browseIds && position >= 0 && <EntryNavigation ids={browseIds} position={position} />
+  if (loading || entry && entry.id !== id) return <Page title="단어" back>{navigation}<Spinner /></Page>
+  if (!entry) return <Page title="단어" back>{navigation}<Empty title={error ? '단어를 불러오지 못했어요' : '항목을 찾을 수 없습니다'} /></Page>
+  return <EntryView key={id} entry={entry} navigation={navigation} />
 }
 
-function EntryView({ entry }: { entry: Entry }) {
+function EntryNavigation({ ids, position }: { ids: string[]; position: number }) {
+  const state = { browseIds: ids }
+  const className = 'rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-center text-sm font-semibold dark:border-slate-700 dark:bg-slate-900'
+  const previous = ids[position - 1]
+  const next = ids[position + 1]
+
+  return (
+    <nav aria-label="단어장 결과 이동" className="mb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+      {previous ? <Link className={className} to={`/entry/${previous}`} state={state} replace>← 이전 단어</Link>
+        : <button type="button" className={cx(className, 'opacity-40')} disabled>← 이전 단어</button>}
+      <span className="text-sm tabular-nums text-slate-500" aria-live="polite">{position + 1} / {ids.length}</span>
+      {next ? <Link className={className} to={`/entry/${next}`} state={state} replace>다음 단어 →</Link>
+        : <button type="button" className={cx(className, 'opacity-40')} disabled>다음 단어 →</button>}
+    </nav>
+  )
+}
+
+function EntryView({ entry, navigation }: { entry: Entry; navigation: ReactNode }) {
   const p = useStore((s) => s.progress[entry.id])
   const markKnown = useStore((s) => s.markKnown)
   const resetEntry = useStore((s) => s.resetEntry)
@@ -39,6 +60,7 @@ function EntryView({ entry }: { entry: Entry }) {
         </button>
       }
     >
+      {navigation}
       {/* 헤더 */}
       <div className="mb-4 flex items-start gap-3">
         <div className="min-w-0 flex-1">

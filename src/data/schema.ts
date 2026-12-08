@@ -47,6 +47,13 @@ export const grammarSectionSchema = z.object({
   examples: z.array(grammarExampleSchema),
 })
 
+const grammarExerciseSchema = z.object({
+  prompt: z.string().min(1),
+  choices: z.array(z.string().min(1)).min(2).max(4),
+  answer: z.string().min(1),
+  explanation: z.string().min(1),
+}).refine(({ choices, answer }) => new Set(choices).size === choices.length && choices.includes(answer), '보기는 서로 달라야 하고 정답을 포함해야 합니다.')
+
 export const grammarTopicSchema = z.object({
   id: z.string().regex(/^g-[a-z0-9-]+$/),
   title: z.string().min(1),
@@ -56,6 +63,7 @@ export const grammarTopicSchema = z.object({
   summary: z.string().min(1),
   sections: z.array(grammarSectionSchema).min(1),
   pitfalls: z.array(z.string()).optional(),
+  exercises: z.array(grammarExerciseSchema).min(1).optional(),
 })
 
 export const grammarTopicsSchema = z.array(grammarTopicSchema)

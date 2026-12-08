@@ -49,6 +49,13 @@ export interface GrammarSection {
   examples: GrammarExample[]
 }
 
+export interface GrammarExercise {
+  prompt: string
+  choices: string[]
+  answer: string
+  explanation: string
+}
+
 export interface GrammarTopic {
   id: string // 예: g-present-perfect
   title: string // 영어 제목
@@ -58,6 +65,7 @@ export interface GrammarTopic {
   summary: string // 한두 문장 요약(한국어)
   sections: GrammarSection[]
   pitfalls?: string[] // 한국인 학습자가 자주 틀리는 포인트
+  exercises?: GrammarExercise[]
 }
 
 // ─── 학습 진도(브라우저 저장) ─────────────────────────────────────────

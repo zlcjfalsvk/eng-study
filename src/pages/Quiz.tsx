@@ -9,6 +9,7 @@ import { speak } from '../lib/tts'
 import { useStore } from '../store/progress'
 import { SpeakButton } from '../components/SpeakButton'
 import { Button, Card, Chip, Empty, Page, Spinner, cx } from '../components/ui'
+import { SenseCard } from './EntryDetail'
 
 const KIND_LABEL: Record<Kind, string> = { meaning: '뜻 고르기', word: '단어 고르기', blank: '빈칸 채우기' }
 
@@ -171,8 +172,11 @@ function QuizView({ kinds, setKinds }: { kinds: Kind[]; setKinds: Dispatch<SetSt
                 <SpeakButton text={q.example.en} size="sm" />
                 <span className="text-slate-700 dark:text-slate-200">{q.example.en}</span>
               </div>
-              <Link to={`/entry/${q.entry.id}`} className="mt-2 inline-block text-xs text-brand-600 underline dark:text-brand-100">자세히 보기</Link>
             </Card>
+            <details className="mt-3">
+              <summary className="cursor-pointer rounded-lg px-2 py-2 text-sm font-semibold text-brand-600 dark:text-brand-100">뜻과 예문 자세히 보기</summary>
+              <SenseCard sense={q.entry.senses[q.senseIdx]} index={q.senseIdx} total={q.entry.senses.length} levelColor={m.color} compact />
+            </details>
             <Button className="mt-3 w-full py-3.5" onClick={() => { answered.current = false; setPicked(null); setI(i + 1) }}>
               {i + 1 < qs.length ? '다음 문제' : '결과 보기'}
             </Button>

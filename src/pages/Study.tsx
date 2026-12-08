@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { LEVELS, type Entry, type Level } from '../data/types'
 import { LEVEL_META, loadAllIndexes, loadEntries, loadIndex } from '../lib/content'
@@ -107,8 +107,7 @@ export default function Study() {
     if (cardsError || !loadedCards || loadedCards.entries.length !== saved.initialIds.length) return (
       <Page title="학습"><Empty title="카드를 불러오지 못했어요" desc="진행 상황은 저장되어 있습니다. 연결을 확인한 뒤 다시 이어가세요." action={<Button onClick={pause}>학습 화면으로</Button>} /></Page>
     )
-    const card = loadedCards.entries.find((e) => e.id === saved.remaining[0])!
-    return <Session key={`${saved.token}:${saved.again + saved.good}`} card={card} session={saved} onPause={pause} />
+    return <Session key={`${saved.token}:${saved.again + saved.good}`} cards={loadedCards.entries} session={saved} onPause={pause} />
   }
 
   return (
@@ -166,6 +165,7 @@ export default function Study() {
             <p className="text-sm font-semibold">플래시카드 사용법</p>
             <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-4 text-sm text-slate-600 dark:text-slate-300">
               <li>카드를 탭하면 상황별 뜻과 예문이 나오고, 다시 탭하면 문제로 돌아갑니다. 🔊 로 발음을 들어 보세요.</li>
+              <li><b>이전 카드</b>·<b>다음 카드</b>로 자유롭게 이동하세요. 넘긴 카드도 평가할 때까지 남아 있습니다.</li>
               <li><b>다시</b>·<b>어려움</b>은 이번 세션에서 한 번 더 확인하고, 이후 복습 일정에도 반영합니다.</li>
               <li><b>저장하고 나가기</b>를 누르거나 새로고침해도 남은 카드부터 이어갈 수 있습니다.</li>
             </ul>
@@ -176,7 +176,33 @@ export default function Study() {
   )
 }
 
-function Session({ card, session, onPause }: { card: Entry; session: StudySession; onPause: () => void }) {
+function Session({ cards, session, onPause }: { cards: Entry[]; session: StudySession; onPause: () => void }) {
+  const firstPending = cards.findIndex((card) => card.id === session.remaining[0])
+  const [position, setPosition] = useState(firstPending)
+  const card = cards[position]
+
+  function moveTo(index: number) {
+    setPosition(index)
+    window.scrollTo({ top: 0 })
+  }
+
+  return (
+    <StudyCard key={card.id} card={card} session={session} onPause={onPause}
+      navigation={
+        <nav aria-label="학습 카드 이동" className="mb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <Button variant="secondary" disabled={position === 0} className="px-2 disabled:opacity-40" onClick={() => moveTo(position - 1)}>← 이전 카드</Button>
+          <span className="text-sm tabular-nums text-slate-500" aria-live="polite">{position + 1} / {cards.length}</span>
+          <Button variant="secondary" disabled={position === cards.length - 1} className="px-2 disabled:opacity-40" onClick={() => moveTo(position + 1)}>다음 카드 →</Button>
+        </nav>
+      }
+      onPending={() => moveTo(firstPending)}
+    />
+  )
+}
+
+function StudyCard({ card, session, onPause, navigation, onPending }: {
+  card: Entry; session: StudySession; onPause: () => void; navigation: ReactNode; onPending: () => void
+}) {
   const settings = useStore((s) => s.settings)
   const answerStudy = useStore((s) => s.answerStudy)
   const progress = useStore((s) => s.progress)
@@ -188,11 +214,13 @@ function Session({ card, session, onPause }: { card: Entry; session: StudySessio
   }, [flipped, settings.autoSpeak, settings.rate, settings.voiceURI, card.headword])
   function answer(g: Grade) {
     answerStudy(session.token, card.id, g, session.again + session.good)
+    window.scrollTo({ top: 0 })
   }
 
   const prog = progress[card.id]
   const remaining = session.remaining.length
   const frontIsEn = settings.frontSide === 'en'
+  const canGrade = session.remaining.includes(card.id)
 
   return (
     <Page
@@ -211,6 +239,7 @@ function Session({ card, session, onPause }: { card: Entry; session: StudySessio
       <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
         <div className="h-full bg-brand-500 transition-all" style={{ width: `${Math.round(((session.again + session.good) / (session.again + session.good + remaining)) * 100)}%` }} />
       </div>
+      {navigation}
 
       <div className="flip-card cursor-pointer" onClick={(e) => {
         if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return
@@ -220,7 +249,7 @@ function Session({ card, session, onPause }: { card: Entry; session: StudySessio
           {/* 앞면 */}
           <div inert={flipped} aria-hidden={flipped} className={cx('flip-face', flipped && 'pointer-events-none absolute inset-0')}>
             <Card className="flex min-h-[46dvh] flex-col items-center justify-center text-center">
-              <p className="text-xs text-slate-400">{prog && prog.status !== 'new' ? `복습 · ${prog.reps}회` : '새 단어'}</p>
+              <p className="text-xs text-slate-400">{!canGrade ? '평가한 카드' : prog && prog.status !== 'new' ? `복습 · ${prog.reps}회` : '새 단어'}</p>
               {frontIsEn ? (
                 <>
                   <h2 className="mt-3 text-3xl font-bold tracking-tight">{card.headword}</h2>
@@ -276,13 +305,15 @@ function Session({ card, session, onPause }: { card: Entry; session: StudySessio
       {/* 평가 버튼 */}
       <div className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95">
         <div className="mx-auto max-w-xl p-3">
-          {flipped ? (
+          {flipped && canGrade ? (
             <div className="grid grid-cols-4 gap-2">
               <GradeBtn label="다시" sub={previewInterval(prog, 'again')} color="bg-rose-500" onClick={() => answer('again')} />
               <GradeBtn label="어려움" sub={previewInterval(prog, 'hard')} color="bg-amber-500" onClick={() => answer('hard')} />
               <GradeBtn label="알겠음" sub={previewInterval(prog, 'good')} color="bg-emerald-500" onClick={() => answer('good')} />
               <GradeBtn label="쉬움" sub={previewInterval(prog, 'easy')} color="bg-sky-500" onClick={() => answer('easy')} />
             </div>
+          ) : flipped ? (
+            <Button variant="secondary" className="w-full py-3.5" onClick={onPending}>남은 카드로 돌아가기</Button>
           ) : (
             <Button className="w-full py-3.5 text-base" onClick={() => setFlipped(true)}>
               정답 보기

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { LEVELS, type EntryType, type Level, type Status } from '../data/types'
 import { LEVEL_META, TYPE_LABEL, loadAllIndexes, loadIndex, searchIndex, type IndexItem } from '../lib/content'
 import { useAsync, useDebounced } from '../lib/hooks'
@@ -21,10 +21,12 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'bookmarked', label: '★ 북마크' },
 ]
 const PAGE = 60
+let lastListPosition: { key: string; shown: number; scrollY: number } | undefined
 
 export default function Browse() {
   const params = useParams<{ level?: string }>()
   const [sp, setSp] = useSearchParams()
+  const { key } = useLocation()
   const nav = useNavigate()
   const settingsLevel = useStore((s) => s.settings.level)
   const setSettings = useStore((s) => s.setSettings)
@@ -34,17 +36,21 @@ export default function Browse() {
   const type = (sp.get('type') as EntryType | 'all') || 'all'
   const order = sp.get('sort') === 'alphabetical' ? 'alphabetical' : 'recommended'
   const topic = parseTopic(sp.get('topic'))
-  const [q, setQ] = useState(sp.get('q') ?? '')
+  const q = sp.get('q') ?? ''
   const dq = useDebounced(q, 150)
-  const [shown, setShown] = useState(PAGE)
+  const queryKey = JSON.stringify([level, filter, type, dq, order, topic])
+  const [page, setPage] = useState(() => ({ queryKey, count: lastListPosition?.key === key ? lastListPosition.shown : PAGE }))
+  const shown = page.queryKey === queryKey ? page.count : PAGE
 
   const { data, loading } = useAsync(() => (level === 'all' ? loadAllIndexes() : loadIndex(level)), [level])
   const progress = useStore((s) => s.progress)
   const ordered = useMemo(() => orderIndex(data ?? [], order), [data, order])
 
-  useEffect(() => {
-    setShown(PAGE)
-  }, [level, filter, type, dq, order, topic])
+  useLayoutEffect(() => {
+    if (loading || lastListPosition?.key !== key) return
+    window.scrollTo({ top: lastListPosition.scrollY })
+    lastListPosition = undefined
+  }, [key, loading])
 
   const filtered = useMemo(() => {
     if (!data) return []
@@ -75,6 +81,11 @@ export default function Browse() {
   }, [data, ordered, filter, type, dq, progress, topic])
   const visible = useMemo(() => filtered.slice(0, shown), [filtered, shown])
 
+  const openEntry = useCallback((id: string) => {
+    lastListPosition = { key, shown, scrollY: window.scrollY }
+    nav(`/entry/${id}`, { state: { browseIds: filtered.map((entry) => entry.id) } })
+  }, [key, shown, filtered, nav])
+
   function setParam(k: string, v: string) {
     const next = new URLSearchParams(sp)
     if (!v || v === 'all') next.delete(k)
@@ -94,10 +105,7 @@ export default function Browse() {
         <div className="relative">
           <input
             value={q}
-            onChange={(e) => {
-              setQ(e.target.value)
-              setParam('q', e.target.value)
-            }}
+            onChange={(e) => setParam('q', e.target.value)}
             placeholder="단어, 뜻, 예문 검색"
             inputMode="search"
             className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-9 text-[15px] outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900"
@@ -107,7 +115,7 @@ export default function Browse() {
             <path d="M20 20l-3.5-3.5" />
           </svg>
           {q && (
-            <button type="button" aria-label="지우기" onClick={() => { setQ(''); setParam('q', '') }} className="absolute right-2 top-2 rounded-full p-1 text-slate-400">
+            <button type="button" aria-label="지우기" onClick={() => setParam('q', '')} className="absolute right-2 top-2 rounded-full p-1 text-slate-400">
               ✕
             </button>
           )}
@@ -173,9 +181,9 @@ export default function Browse() {
       ) : (
         <>
           <p className="mb-2 mt-1 text-xs text-slate-500">{filtered.length.toLocaleString()}개</p>
-          <EntryList items={visible} showLevel={level === 'all'} />
+          <EntryList items={visible} showLevel={level === 'all'} onOpen={openEntry} />
           {shown < filtered.length && (
-            <button type="button" onClick={() => setShown((n) => n + PAGE)} className="mt-3 w-full rounded-xl border border-slate-200 bg-white py-2.5 text-sm font-medium text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+            <button type="button" onClick={() => setPage({ queryKey, count: shown + PAGE })} className="mt-3 w-full rounded-xl border border-slate-200 bg-white py-2.5 text-sm font-medium text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
               더 보기 ({filtered.length - shown}개 남음)
             </button>
           )}
